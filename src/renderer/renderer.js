@@ -2,7 +2,11 @@
 let discoveredDevices = [];
 let connectedDevices = new Map();
 let incomingRequest = null;
+const modal = document.getElementById("connectionModal");
+const modalDeviceName = document.getElementById("modalDeviceName");
 
+const acceptConnectionButton = document.getElementById("acceptConnection");
+const rejectConnectionButton = document.getElementById("rejectConnection");
 // ======================================
 // DEVICE RENDERING
 // ======================================
@@ -159,10 +163,14 @@ deviceList.addEventListener("click", async event => {
 // ======================================
 
 window.shareBy.onConnectionRequest(request => {
+    console.log("[UI] Incoming connection request:", request);
+
     incomingRequest = request;
 
-    modalDeviceName.textContent = request.name;
+    modalDeviceName.textContent = request.name || "Unknown device";
     modal.classList.add("show");
+
+    console.log("[UI] Connection modal opened.");
 });
 
 // ======================================
