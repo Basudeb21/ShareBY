@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>ShareBy</title>
+
+    <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+
+    <div class="app-container">
+
+        <!-- CUSTOM TITLE BAR -->
+        <header class="titlebar">
+
+            <div class="window-controls">
+                <button class="window-btn close" id="closeWindow"></button>
+                <button class="window-btn minimize" id="minimizeWindow"></button>
+                <button class="window-btn maximize" id="maximizeWindow"></button>
+            </div>
+
+            <div class="brand">
+                <div class="brand-icon">S</div>
+                <span>ShareBy</span>
+            </div>
+
+            <div class="titlebar-right">
+                <span class="connection-dot" id="connectionDot"></span>
+                <span class="network-status" id="networkStatus">CHECKING</span>
+                <span class="network-divider"></span>
+                <span class="network-ip" id="localIp">Detecting IP...</span>
+            </div>
+
+        </header>
+
+
+        <!-- NAVIGATION -->
+        <nav class="navbar">
+
+            <div class="nav-links">
+
+                <button class="nav-btn active" data-tab="devices">
+                    ◈ Devices
+                </button>
+
+                <button class="nav-btn" data-tab="history">
+                    ◷ History
+                </button>
+
+                <button class="nav-btn" data-tab="transfers">
+                    ⇅ Transfers
+                </button>
+
+            </div>
+
+            <button class="settings-btn" id="settingsBtn">⚙</button>
+
+        </nav>
+
+        <!-- THREE COLUMN WORKSPACE -->
+        <main class="workspace">
+
+
+            <!-- LEFT COLUMN: DEVICES -->
+            <aside class="panel devices-panel">
+
+                <div class="panel-heading">
+                    <div>
+                        <h2>Devices</h2>
+                        <p>Nearby devices</p>
+                    </div>
+
+                    <span class="online-count" id="onlineCount">00</span>
+                </div>
+
+
+                <div class="search-box">
+                    <span>⌕</span>
+                    <input type="text" id="deviceSearch" placeholder="Search...">
+                </div>
+
+
+                <div class="device-list" id="deviceList">
+                    <div class="empty-state">
+                        <div class="empty-icon">⌕</div>
+                        <h3>Searching for devices...</h3>
+                        <p>Looking for nearby ShareBy devices.</p>
+                    </div>
+                </div>
+
+                <button class="refresh-btn" id="refreshDevices">
+                    ↻ Refresh Devices
+                </button>
+
+            </aside>
+
+
+            <!-- MIDDLE COLUMN -->
+            <section class="middle-panel">
+
+
+                <!-- DROP FILE SECTION -->
+                <section class="share-card drop-card">
+
+                    <div class="section-heading">
+                        <div>
+                            <h1>Share Files</h1>
+                            <p>Send files to nearby devices.</p>
+                        </div>
+
+                        <span class="section-icon">⇧</span>
+                    </div>
+
+
+                    <div class="drop-zone" id="dropZone">
+
+                        <div class="upload-icon">⇧</div>
+
+                        <h3>Drop your files here</h3>
+
+                        <p>
+                            Drag and drop files from your computer
+                        </p>
+
+                        <span class="or-text">OR</span>
+
+                        <button class="browse-btn" id="browseFiles">
+                            Browse Files
+                        </button>
+
+                        <input type="file" id="fileInput" multiple hidden>
+
+                    </div>
+
+
+                    <div class="selected-files" id="selectedFiles"></div>
+
+                    <div class="share-footer">
+                        <span>SUPPORTED: ALL FILE TYPES</span>
+                        <span>DIRECT LAN TRANSFER</span>
+                    </div>
+
+                </section>
+
+
+                <!-- SHARE PROGRESS SECTION -->
+                <section class="share-card progress-card">
+
+                    <div class="section-heading">
+                        <div>
+                            <h2>Share Progress</h2>
+                            <p>Monitor your incoming and outgoing transfers.</p>
+                        </div>
+
+                        <span class="section-icon">⇄</span>
+                    </div>
+
+
+                    <div class="transfer-list" id="transferList">
+
+                        <div class="empty-state" id="emptyTransfers">
+
+                            <div class="empty-icon">⇅</div>
+
+                            <h3>No active transfers</h3>
+
+                            <p>
+                                Your file transfer progress will appear here.
+                            </p>
+
+                        </div>
+
+                    </div>
+
+                </section>
+
+            </section>
+
+
+            <!-- RIGHT COLUMN: FOLDER TREE -->
+            <aside class="panel folders-panel">
+
+                <div class="panel-heading">
+                    <div>
+                        <h2>Folders</h2>
+                        <p>Receive destination</p>
+                    </div>
+
+                    <span class="folder-icon">▣</span>
+                </div>
+
+
+                <div class="folder-list">
+
+                    <div class="folder-item selected" data-folder="This PC">
+                        <span>▣</span>
+                        <span>This PC</span>
+                    </div>
+
+                    <div class="folder-item" data-folder="Desktop">
+                        <span>▰</span>
+                        <span>Desktop</span>
+                    </div>
+
+                    <div class="folder-item" data-folder="Documents">
+                        <span>▰</span>
+                        <span>Documents</span>
+                    </div>
+
+                    <div class="folder-item" data-folder="Downloads">
+                        <span>▰</span>
+                        <span>Downloads</span>
+                    </div>
+
+                    <div class="folder-item" data-folder="Pictures">
+                        <span>▰</span>
+                        <span>Pictures</span>
+                    </div>
+
+                    <div class="folder-item" data-folder="Videos">
+                        <span>▰</span>
+                        <span>Videos</span>
+                    </div>
+
+                    <div class="folder-item" data-folder="Music">
+                        <span>▰</span>
+                        <span>Music</span>
+                    </div>
+
+                </div>
+
+
+                <div class="receive-location">
+
+                    <span class="location-label">
+                        RECEIVE LOCATION
+                    </span>
+
+                    <div class="location-path" id="receiveLocation">
+                        Downloads / ShareBy
+                    </div>
+
+                    <button id="changeLocation">
+                        Change Location
+                    </button>
+
+                </div>
+
+            </aside>
+
+        </main>
+
+    </div>
+
+
+    <!-- CONNECTION MODAL -->
+    <div class="modal-overlay" id="connectionModal">
+
+        <div class="modal">
+
+            <div class="modal-icon">⇄</div>
+
+            <h2>Connection Request</h2>
+
+            <p>
+                Connect with
+                <strong id="modalDeviceName">Device</strong>?
+            </p>
+
+            <div class="modal-actions">
+
+                <button class="reject-btn" id="rejectConnection">
+                    Cancel
+                </button>
+
+                <button class="accept-btn" id="acceptConnection">
+                    Connect
+                </button>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <script src="renderer.js"></script>
+
+</body>
+
+</html>

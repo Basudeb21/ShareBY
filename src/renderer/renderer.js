@@ -1,0 +1,478 @@
+
+const navButtons = document.querySelectorAll(".nav-btn");
+
+const modal = document.getElementById("connectionModal");
+const modalDeviceName = document.getElementById("modalDeviceName");
+
+const fileInput = document.getElementById("fileInput");
+const selectedFiles = document.getElementById("selectedFiles");
+const dropZone = document.getElementById("dropZone");
+
+let selectedDevice = null;
+let filesToShare = [];
+
+
+// ======================================
+// WINDOW CONTROLS
+// ======================================
+
+document.getElementById("closeWindow").addEventListener("click", () => {
+    window.shareBy.close();
+});
+
+document.getElementById("minimizeWindow").addEventListener("click", () => {
+    window.shareBy.minimize();
+});
+
+document.getElementById("maximizeWindow").addEventListener("click", () => {
+    window.shareBy.maximize();
+});
+
+
+// ======================================
+// NAVIGATION
+// ======================================
+
+navButtons.forEach(button => {
+
+    button.addEventListener("click", () => {
+
+        navButtons.forEach(btn => btn.classList.remove("active"));
+        button.classList.add("active");
+
+        const target = button.dataset.tab;
+
+        // The main workspace remains in place.
+        // These buttons are navigation placeholders for now.
+        if (target === "devices") {
+            document.querySelector(".devices-panel").scrollTop = 0;
+        }
+
+        if (target === "history") {
+            alert("Transfer history will be implemented next.");
+        }
+
+        if (target === "transfers") {
+            document.querySelector(".progress-card").scrollIntoView({
+                behavior: "smooth",
+                block: "nearest"
+            });
+        }
+
+    });
+
+});
+
+
+// ======================================
+// REAL DEVICE DISCOVERY
+// ======================================
+
+const deviceList = document.getElementById("deviceList");
+const onlineCount = document.getElementById("onlineCount");
+const deviceSearch = document.getElementById("deviceSearch");
+
+let discoveredDevices = [];
+let selectedDevice = null;
+
+function getDeviceLetter(device) {
+    const name = device.name || "Device";
+    return name.charAt(0).toUpperCase();
+}
+
+function getDeviceColor(device) {
+    const platform = (device.platform || "").toLowerCase();
+
+    if (platform.includes("linux")) return "purple";
+    if (platform.includes("win")) return "orange";
+    if (platform.includes("darwin")) return "green";
+
+    return "purple";
+}
+
+function renderDevices(devices) {
+    discoveredDevices = devices;
+
+    const search = deviceSearch.value.toLowerCase();
+
+    const filteredDevices = devices.filter(device => {
+        return (
+            device.name.toLowerCase().includes(search) ||
+            device.platform.toLowerCase().includes(search)
+        );
+    });
+
+    onlineCount.textContent = devices.length
+        .toString()
+        .padStart(2, "0");
+
+    deviceList.innerHTML = "";
+
+    if (filteredDevices.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty-state";
+
+        const heading = document.createElement("h3");
+        const description = document.createElement("p");
+
+        if (devices.length === 0) {
+            heading.textContent = "No devices found";
+            description.textContent =
+                "Open ShareBy on another device on the same network.";
+        } else {
+            heading.textContent = "No matching devices";
+            description.textContent = "Try another search.";
+        }
+
+        empty.append(heading, description);
+        deviceList.appendChild(empty);
+
+        return;
+    }
+
+    filteredDevices.forEach(device => {
+        const card = document.createElement("div");
+        card.className = "device-card";
+        card.dataset.name =
+            `${device.name} ${device.platform}`.toLowerCase();
+
+        const avatar = document.createElement("div");
+        avatar.className =
+            `device-avatar ${getDeviceColor(device)}`;
+        avatar.textContent = getDeviceLetter(device);
+
+        const info = document.createElement("div");
+        info.className = "device-info";
+
+        const heading = document.createElement("h3");
+        heading.textContent = device.name;
+
+        const platform = document.createElement("p");
+        platform.textContent =
+            `${device.deviceType} • ${device.platform}`;
+
+        const status = document.createElement("span");
+        status.className = "online-status";
+        status.textContent = "● Online";
+
+        info.append(heading, platform, status);
+
+        const button = document.createElement("button");
+        button.className = "connect-btn";
+        button.textContent = "Connect";
+        button.dataset.deviceId = device.id;
+
+        card.append(avatar, info, button);
+
+        deviceList.appendChild(card);
+    });
+}
+
+// Receive live discovery updates.
+window.shareBy.onDevicesUpdated(renderDevices);
+
+// Get the initial device list.
+window.shareBy.getDevices().then(renderDevices);
+
+// Search devices.
+deviceSearch.addEventListener("input", () => {
+    renderDevices(discoveredDevices);
+});
+
+// ======================================
+// CONNECTION REQUEST MODAL
+// ======================================
+
+deviceList.addEventListener("click", event => {
+    const button = event.target.closest(".connect-btn");
+
+    if (!button) return;
+
+    selectedDevice = discoveredDevices.find(
+        device => device.id === button.dataset.deviceId
+    );
+
+    if (!selectedDevice) return;
+
+    modalDeviceName.textContent = selectedDevice.name;
+    modal.classList.add("show");
+});
+
+document.getElementById("rejectConnection").addEventListener("click", () => {
+    modal.classList.remove("show");
+    selectedDevice = null;
+});
+
+document.getElementById("acceptConnection").addEventListener("click", () => {
+    if (!selectedDevice) return;
+
+    alert(
+        `Discovered ${selectedDevice.name} successfully.\n` +
+        "Actual connection handling is coming in Phase 3."
+    );
+
+    modal.classList.remove("show");
+    selectedDevice = null;
+});
+
+
+
+document.getElementById("rejectConnection").addEventListener("click", () => {
+
+    modal.classList.remove("show");
+    selectedDevice = null;
+
+});
+
+document.getElementById("acceptConnection").addEventListener("click", () => {
+
+    if (!selectedDevice) return;
+
+    alert(`Connection demo: ${selectedDevice}`);
+
+    modal.classList.remove("show");
+    selectedDevice = null;
+
+});
+
+
+// ======================================
+// FILE SELECTION
+// ======================================
+
+document.getElementById("browseFiles").addEventListener("click", () => {
+    fileInput.click();
+});
+
+fileInput.addEventListener("change", () => {
+
+    addFiles(fileInput.files);
+
+});
+
+function addFiles(files) {
+
+    const newFiles = Array.from(files);
+
+    newFiles.forEach(file => {
+
+        const exists = filesToShare.some(
+            existing =>
+                existing.name === file.name &&
+                existing.size === file.size &&
+                existing.lastModified === file.lastModified
+        );
+
+        if (!exists) {
+            filesToShare.push(file);
+        }
+
+    });
+
+    renderFiles();
+
+}
+
+
+function renderFiles() {
+
+    selectedFiles.innerHTML = "";
+
+    filesToShare.forEach((file, index) => {
+
+        const item = document.createElement("div");
+        item.className = "selected-file";
+
+        const name = document.createElement("span");
+        name.textContent = `📄 ${file.name} (${formatSize(file.size)})`;
+
+        const remove = document.createElement("button");
+        remove.textContent = "×";
+        remove.style.background = "transparent";
+        remove.style.color = "#22d3ee";
+        remove.style.fontSize = "16px";
+
+        remove.addEventListener("click", () => {
+            filesToShare.splice(index, 1);
+            renderFiles();
+        });
+
+        item.append(name, remove);
+        selectedFiles.appendChild(item);
+
+    });
+
+}
+
+
+function formatSize(bytes) {
+
+    if (bytes < 1024) return `${bytes} B`;
+
+    if (bytes < 1024 * 1024) {
+        return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+
+    if (bytes < 1024 * 1024 * 1024) {
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+
+}
+
+
+// ======================================
+// DRAG AND DROP
+// ======================================
+
+dropZone.addEventListener("dragover", event => {
+
+    event.preventDefault();
+    dropZone.classList.add("dragging");
+
+});
+
+dropZone.addEventListener("dragleave", event => {
+
+    if (!dropZone.contains(event.relatedTarget)) {
+        dropZone.classList.remove("dragging");
+    }
+
+});
+
+dropZone.addEventListener("drop", event => {
+
+    event.preventDefault();
+
+    dropZone.classList.remove("dragging");
+
+    addFiles(event.dataTransfer.files);
+
+});
+
+
+// ======================================
+// REFRESH DEVICES
+// ======================================
+
+document.getElementById("refreshDevices").addEventListener("click", event => {
+
+    const button = event.currentTarget;
+
+    button.textContent = "Refreshing...";
+
+    setTimeout(() => {
+        button.textContent = "↻ Refresh Devices";
+    }, 800);
+
+});
+
+
+// ======================================
+// FOLDER SELECTION
+// ======================================
+
+document.querySelectorAll(".folder-item").forEach(folder => {
+
+    folder.addEventListener("click", () => {
+
+        document.querySelectorAll(".folder-item").forEach(item => {
+            item.classList.remove("selected");
+        });
+
+        folder.classList.add("selected");
+
+    });
+
+});
+
+
+// ======================================
+// CHANGE RECEIVE LOCATION
+// ======================================
+
+document.getElementById("changeLocation").addEventListener("click", async () => {
+
+    try {
+        const folder = await window.shareBy.selectFolder();
+
+        if (folder) {
+            document.getElementById("receiveLocation").textContent = folder;
+        }
+
+    } catch (error) {
+        console.error("Folder selection failed:", error);
+        alert("Unable to select folder.");
+    }
+
+});
+
+
+// ======================================
+// SETTINGS
+// ======================================
+
+document.getElementById("settingsBtn").addEventListener("click", () => {
+    alert("Settings will be implemented later.");
+});
+
+
+// ======================================
+// APP INFORMATION
+// ======================================
+
+const appInfo = window.shareBy.getAppInfo();
+
+console.log("Application:", appInfo.name);
+console.log("Platform:", appInfo.platform);
+
+
+// ======================================
+// REAL NETWORK INFORMATION
+// ======================================
+
+async function updateNetworkInfo() {
+    const statusElement = document.getElementById("networkStatus");
+    const ipElement = document.getElementById("localIp");
+    const dotElement = document.getElementById("connectionDot");
+
+    try {
+        const network = await window.shareBy.getNetworkInfo();
+
+        if (network.connected) {
+            statusElement.textContent = "LAN READY";
+            statusElement.classList.remove("offline");
+
+            dotElement.classList.remove("offline");
+
+            ipElement.textContent = network.ip;
+
+            console.log("Network interface:", network.interfaceName);
+            console.log("Local IP:", network.ip);
+            console.log("Available interfaces:", network.interfaces);
+        } else {
+            statusElement.textContent = "OFFLINE";
+            statusElement.classList.add("offline");
+
+            dotElement.classList.add("offline");
+
+            ipElement.textContent = "No LAN address";
+        }
+    } catch (error) {
+        console.error("Network detection failed:", error);
+
+        statusElement.textContent = "ERROR";
+        statusElement.classList.add("offline");
+
+        dotElement.classList.add("offline");
+
+        ipElement.textContent = "Unavailable";
+    }
+}
+
+// Detect network information when ShareBy starts.
+updateNetworkInfo();
+
+// Refresh network information periodically.
+setInterval(updateNetworkInfo, 10000);
