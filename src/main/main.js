@@ -264,7 +264,7 @@ function startConnectionServer() {
 
                 if (
                     !data.requestId ||
-                    !data.deviceId ||
+                    !data.requesterId ||
                     !data.deviceName
                 ) {
                     return sendJson(res, 400, {
@@ -284,26 +284,19 @@ function startConnectionServer() {
 
                 pendingIncoming.set(data.requestId, {
                     requestId: data.requestId,
-                    deviceId: data.deviceId,
+                    deviceId: data.requesterId,
                     name: data.deviceName,
                     ip: remoteIP,
                     port: DISCOVERY_PORT
                 });
 
-                console.log(
-                    "[CONNECTION] Incoming request from:",
-                    data.deviceName,
-                    remoteIP
-                );
-
                 sendToRenderer("connection:incoming", {
                     requestId: data.requestId,
-                    deviceId: data.deviceId,
+                    deviceId: data.requesterId,
                     name: data.deviceName,
                     ip: remoteIP,
                     platform: data.platform || "unknown"
                 });
-
                 return sendJson(res, 202, {
                     success: true,
                     message: "Request received"
@@ -564,11 +557,9 @@ ipcMain.handle("network:get-info", () => {
 // ======================================
 // CONNECTION IPC
 // ======================================
-
-// Send a connection request to another device.
-ipcMain.handle("connection:request", async (_event, deviceId) => {
+ipcMain.handle("connection:request", async (_event, targetDeviceId) => {
     const device = Array.from(peers.values()).find(
-        peer => peer.id === deviceId
+        peer => peer.id === targetDeviceId
     );
 
     if (!device || !device.ip) {
@@ -591,16 +582,16 @@ ipcMain.handle("connection:request", async (_event, deviceId) => {
             "/connection/request",
             {
                 requestId,
-                deviceId,
+
+                // IMPORTANT: Send OUR device ID.
+                requesterId: deviceId,
+
                 deviceName: os.hostname(),
                 platform: process.platform
             }
         );
 
-        console.log(
-            "[CONNECTION] Request sent to:",
-            device.name
-        );
+        console.log("[CONNECTION] Request sent to:", device.name);
 
         return {
             success: true,
@@ -610,10 +601,7 @@ ipcMain.handle("connection:request", async (_event, deviceId) => {
     } catch (error) {
         pendingOutgoing.delete(requestId);
 
-        console.error(
-            "[CONNECTION] Failed to send request:",
-            error
-        );
+        console.error("[CONNECTION] Failed to send request:", error);
 
         return {
             success: false,
