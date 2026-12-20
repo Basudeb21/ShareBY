@@ -21,8 +21,7 @@ contextBridge.exposeInMainWorld("shareBy", {
         ipcRenderer.invoke("devices:get"),
 
     onDevicesUpdated: callback => {
-        const listener = (_event, devices) => callback(devices);
-
+        const listener = (_event, data) => callback(data);
         ipcRenderer.on("devices:updated", listener);
 
         return () => {
@@ -30,19 +29,24 @@ contextBridge.exposeInMainWorld("shareBy", {
         };
     },
 
-    // Connection management
-    requestConnection: deviceId =>
-        ipcRenderer.invoke("connection:request", deviceId),
+    // Connection operations
 
-    respondConnection: (requestId, accepted) =>
-        ipcRenderer.invoke("connection:respond", requestId, accepted),
+    requestConnection: id =>
+        ipcRenderer.invoke("connection:request", id),
+
+    respondConnection: (id, accepted) =>
+        ipcRenderer.invoke("connection:respond", id, accepted),
+
+    disconnectDevice: id =>
+        ipcRenderer.invoke("connection:disconnect", id),
 
     getConnections: () =>
         ipcRenderer.invoke("connections:get"),
 
-    onConnectionRequest: callback => {
-        const listener = (_event, request) => callback(request);
+    // Connection events
 
+    onConnectionRequest: callback => {
+        const listener = (_event, data) => callback(data);
         ipcRenderer.on("connection:incoming", listener);
 
         return () => {
@@ -51,8 +55,7 @@ contextBridge.exposeInMainWorld("shareBy", {
     },
 
     onConnectionResult: callback => {
-        const listener = (_event, result) => callback(result);
-
+        const listener = (_event, data) => callback(data);
         ipcRenderer.on("connection:result", listener);
 
         return () => {
@@ -61,12 +64,29 @@ contextBridge.exposeInMainWorld("shareBy", {
     },
 
     onConnectionsUpdated: callback => {
-        const listener = (_event, connections) => callback(connections);
-
+        const listener = (_event, data) => callback(data);
         ipcRenderer.on("connections:updated", listener);
 
         return () => {
             ipcRenderer.removeListener("connections:updated", listener);
+        };
+    },
+
+    onConnectionDisconnected: callback => {
+        const listener = (_event, data) => callback(data);
+        ipcRenderer.on("connection:disconnected", listener);
+
+        return () => {
+            ipcRenderer.removeListener("connection:disconnected", listener);
+        };
+    },
+
+    onConnectionRequestExpired: callback => {
+        const listener = (_event, data) => callback(data);
+        ipcRenderer.on("connection:request-expired", listener);
+
+        return () => {
+            ipcRenderer.removeListener("connection:request-expired", listener);
         };
     }
 });
