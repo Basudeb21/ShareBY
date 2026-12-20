@@ -106,9 +106,14 @@ function getNetworkInfo() {
 // ======================================
 // DEVICE LIST
 // ======================================
-
 function sendDevices() {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (
+        !mainWindow ||
+        mainWindow.isDestroyed() ||
+        mainWindow.webContents.isLoading()
+    ) {
+        return;
+    }
 
     mainWindow.webContents.send(
         "devices:updated",
@@ -124,17 +129,22 @@ function getDeviceKey(service) {
 // ======================================
 // START DISCOVERY
 // ======================================
-
 function startDiscovery() {
     try {
         bonjour = new Bonjour();
 
         const network = getNetworkInfo();
-
         const deviceName = os.hostname();
 
-        // Advertise this ShareBy device.
-        bonjour.publish({
+        console.log("\n========== SHAREBY DISCOVERY ==========");
+        console.log("Device:", deviceName);
+        console.log("Device ID:", deviceId);
+        console.log("Platform:", process.platform);
+        console.log("Network IP:", network.ip);
+        console.log("Network interfaces:", network.interfaces);
+
+        // Publish ShareBy service
+        const service = bonjour.publish({
             name: `${deviceName}-ShareBy`,
             type: "shareby",
             port: DISCOVERY_PORT,
@@ -147,16 +157,29 @@ function startDiscovery() {
             }
         });
 
-        console.log("ShareBy discovery service started.");
+        service.on("up", () => {
+            console.log("SUCCESS: Bonjour service published!");
+        });
 
-        // Search for other ShareBy devices.
+        service.on("error", error => {
+            console.error("Bonjour publishing error:", error);
+        });
+
+        console.log("ShareBy publishing initialized.");
+
+        // Discover other ShareBy devices
         browser = bonjour.find({ type: "shareby" });
 
         browser.on("up", service => {
+            console.log("\n[DISCOVERY] Raw service received:");
+            console.log(JSON.stringify(service, null, 2));
+
             const remoteId = service.txt?.deviceId;
 
-            // Ignore our own device.
-            if (remoteId === deviceId) return;
+            if (remoteId === deviceId) {
+                console.log("Ignoring own device.");
+                return;
+            }
 
             const addresses = service.addresses || [];
 
@@ -179,18 +202,16 @@ function startDiscovery() {
                 online: true
             });
 
-            console.log("Device discovered:", service.name);
+            console.log("[DISCOVERY] Device discovered:", service.name);
+            console.log("[DISCOVERY] Device IP:", remoteIP);
 
             sendDevices();
         });
 
         browser.on("down", service => {
-            const key = getDeviceKey(service);
+            console.log("[DISCOVERY] Device offline:", service.name);
 
-            peers.delete(key);
-
-            console.log("Device offline:", service.name);
-
+            peers.delete(getDeviceKey(service));
             sendDevices();
         });
 
@@ -198,6 +219,7 @@ function startDiscovery() {
         console.error("Discovery initialization failed:", error);
     }
 }
+
 
 // ======================================
 // CREATE WINDOW
@@ -222,6 +244,11 @@ function createWindow() {
     mainWindow.loadFile(
         path.join(__dirname, "../renderer/index.html")
     );
+
+    mainWindow.webContents.on("did-finish-load", () => {
+        console.log("Renderer loaded. Sending device snapshot...");
+        sendDevices();
+    });
 
     mainWindow.on("closed", () => {
         mainWindow = null;

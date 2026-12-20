@@ -67,17 +67,18 @@ navButtons.forEach(button => {
 // ======================================
 // REAL DEVICE DISCOVERY
 // ======================================
+// ======================================
+// REAL DEVICE DISCOVERY
+// ======================================
 
 const deviceList = document.getElementById("deviceList");
 const onlineCount = document.getElementById("onlineCount");
 const deviceSearch = document.getElementById("deviceSearch");
 
 let discoveredDevices = [];
-let selectedDevice = null;
 
 function getDeviceLetter(device) {
-    const name = device.name || "Device";
-    return name.charAt(0).toUpperCase();
+    return (device.name || "Device").charAt(0).toUpperCase();
 }
 
 function getDeviceColor(device) {
@@ -90,21 +91,26 @@ function getDeviceColor(device) {
     return "purple";
 }
 
-function renderDevices(devices) {
-    discoveredDevices = devices;
+function renderDevices(devices = []) {
+    console.log("Rendering devices:", devices);
+
+    discoveredDevices = Array.isArray(devices) ? devices : [];
+
+    if (!deviceList || !onlineCount || !deviceSearch) {
+        console.error("Device list HTML elements are missing.");
+        return;
+    }
 
     const search = deviceSearch.value.toLowerCase();
 
-    const filteredDevices = devices.filter(device => {
-        return (
-            device.name.toLowerCase().includes(search) ||
-            device.platform.toLowerCase().includes(search)
-        );
+    const filteredDevices = discoveredDevices.filter(device => {
+        const name = (device.name || "").toLowerCase();
+        const platform = (device.platform || "").toLowerCase();
+
+        return name.includes(search) || platform.includes(search);
     });
 
-    onlineCount.textContent = devices.length
-        .toString()
-        .padStart(2, "0");
+    onlineCount.textContent = String(discoveredDevices.length).padStart(2, "0");
 
     deviceList.innerHTML = "";
 
@@ -115,14 +121,13 @@ function renderDevices(devices) {
         const heading = document.createElement("h3");
         const description = document.createElement("p");
 
-        if (devices.length === 0) {
-            heading.textContent = "No devices found";
-            description.textContent =
-                "Open ShareBy on another device on the same network.";
-        } else {
-            heading.textContent = "No matching devices";
-            description.textContent = "Try another search.";
-        }
+        heading.textContent = discoveredDevices.length
+            ? "No matching devices"
+            : "No devices found";
+
+        description.textContent = discoveredDevices.length
+            ? "Try another search."
+            : "Open ShareBy on another device on the same network.";
 
         empty.append(heading, description);
         deviceList.appendChild(empty);
@@ -133,23 +138,20 @@ function renderDevices(devices) {
     filteredDevices.forEach(device => {
         const card = document.createElement("div");
         card.className = "device-card";
-        card.dataset.name =
-            `${device.name} ${device.platform}`.toLowerCase();
 
         const avatar = document.createElement("div");
-        avatar.className =
-            `device-avatar ${getDeviceColor(device)}`;
+        avatar.className = `device-avatar ${getDeviceColor(device)}`;
         avatar.textContent = getDeviceLetter(device);
 
         const info = document.createElement("div");
         info.className = "device-info";
 
         const heading = document.createElement("h3");
-        heading.textContent = device.name;
+        heading.textContent = device.name || "Unknown Device";
 
         const platform = document.createElement("p");
         platform.textContent =
-            `${device.deviceType} • ${device.platform}`;
+            `${device.deviceType || "Desktop"} • ${device.platform || "Unknown"}`;
 
         const status = document.createElement("span");
         status.className = "online-status";
@@ -163,10 +165,32 @@ function renderDevices(devices) {
         button.dataset.deviceId = device.id;
 
         card.append(avatar, info, button);
-
         deviceList.appendChild(card);
     });
 }
+
+// Listen for live updates.
+window.shareBy.onDevicesUpdated(devices => {
+    console.log("IPC EVENT: devices:updated", devices);
+    renderDevices(devices);
+});
+
+// Fetch current devices.
+window.shareBy.getDevices()
+    .then(devices => {
+        console.log("IPC RESPONSE: devices:get", devices);
+        renderDevices(devices);
+    })
+    .catch(error => {
+        console.error("Failed to fetch devices:", error);
+    });
+
+// Search devices.
+deviceSearch.addEventListener("input", () => {
+    renderDevices(discoveredDevices);
+});
+
+
 
 // Receive live discovery updates.
 window.shareBy.onDevicesUpdated(renderDevices);
@@ -197,24 +221,6 @@ deviceList.addEventListener("click", event => {
     modalDeviceName.textContent = selectedDevice.name;
     modal.classList.add("show");
 });
-
-document.getElementById("rejectConnection").addEventListener("click", () => {
-    modal.classList.remove("show");
-    selectedDevice = null;
-});
-
-document.getElementById("acceptConnection").addEventListener("click", () => {
-    if (!selectedDevice) return;
-
-    alert(
-        `Discovered ${selectedDevice.name} successfully.\n` +
-        "Actual connection handling is coming in Phase 3."
-    );
-
-    modal.classList.remove("show");
-    selectedDevice = null;
-});
-
 
 
 document.getElementById("rejectConnection").addEventListener("click", () => {
