@@ -207,39 +207,123 @@ deviceSearch.addEventListener("input", () => {
 // CONNECTION REQUEST MODAL
 // ======================================
 
-deviceList.addEventListener("click", event => {
+// ======================================
+// CONNECTION MANAGEMENT UI
+// ======================================
+
+let incomingRequest = null;
+
+// Send connection request.
+deviceList.addEventListener("click", async event => {
     const button = event.target.closest(".connect-btn");
 
     if (!button) return;
 
-    selectedDevice = discoveredDevices.find(
-        device => device.id === button.dataset.deviceId
+    const device = discoveredDevices.find(
+        item => item.id === button.dataset.deviceId
     );
 
-    if (!selectedDevice) return;
+    if (!device) return;
 
-    modalDeviceName.textContent = selectedDevice.name;
+    button.disabled = true;
+    button.textContent = "Sending...";
+
+    try {
+        const result = await window.shareBy.requestConnection(device.id);
+
+        if (result.success) {
+            alert(`Connection request sent to ${device.name}.`);
+        } else {
+            alert(`Could not send request: ${result.error}`);
+        }
+
+    } catch (error) {
+        console.error("Connection request failed:", error);
+        alert("Failed to send connection request.");
+    } finally {
+        button.disabled = false;
+        button.textContent = "Connect";
+    }
+});
+
+// Receive connection requests from other devices.
+window.shareBy.onConnectionRequest(request => {
+    console.log("Incoming connection request:", request);
+
+    incomingRequest = request;
+
+    modalDeviceName.textContent = request.name;
     modal.classList.add("show");
 });
 
+// Accept incoming request.
+document.getElementById("acceptConnection").addEventListener(
+    "click",
+    async () => {
+        if (!incomingRequest) return;
 
-document.getElementById("rejectConnection").addEventListener("click", () => {
+        const request = incomingRequest;
 
-    modal.classList.remove("show");
-    selectedDevice = null;
+        const result = await window.shareBy.respondConnection(
+            request.requestId,
+            true
+        );
 
+        if (result.success) {
+            alert(`Connected with ${request.name}!`);
+        } else {
+            alert(`Connection failed: ${result.error}`);
+        }
+
+        incomingRequest = null;
+        modal.classList.remove("show");
+    }
+);
+
+// Reject incoming request.
+document.getElementById("rejectConnection").addEventListener(
+    "click",
+    async () => {
+        if (!incomingRequest) return;
+
+        const request = incomingRequest;
+
+        const result = await window.shareBy.respondConnection(
+            request.requestId,
+            false
+        );
+
+        if (!result.success) {
+            alert(`Could not reject request: ${result.error}`);
+        }
+
+        incomingRequest = null;
+        modal.classList.remove("show");
+    }
+);
+
+// Receive the response on the requesting device.
+window.shareBy.onConnectionResult(result => {
+    console.log("Connection result:", result);
+
+    if (result.accepted) {
+        alert(`${result.deviceName} accepted your connection request!`);
+    } else {
+        alert(`${result.deviceName} rejected your connection request.`);
+    }
 });
 
-document.getElementById("acceptConnection").addEventListener("click", () => {
-
-    if (!selectedDevice) return;
-
-    alert(`Connection demo: ${selectedDevice}`);
-
-    modal.classList.remove("show");
-    selectedDevice = null;
-
+// Listen for connection status updates.
+window.shareBy.onConnectionsUpdated(connections => {
+    console.log("Connected devices:", connections);
 });
+
+// Fetch existing connections.
+window.shareBy.getConnections().then(connections => {
+    console.log("Current connections:", connections);
+});
+
+
 
 
 // ======================================
