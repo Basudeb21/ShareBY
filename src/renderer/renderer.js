@@ -76,6 +76,7 @@ const onlineCount = document.getElementById("onlineCount");
 const deviceSearch = document.getElementById("deviceSearch");
 
 let discoveredDevices = [];
+let connectedDevices = new Map();
 
 function getDeviceLetter(device) {
     return (device.name || "Device").charAt(0).toUpperCase();
@@ -160,9 +161,18 @@ function renderDevices(devices = []) {
         info.append(heading, platform, status);
 
         const button = document.createElement("button");
-        button.className = "connect-btn";
-        button.textContent = "Connect";
+
         button.dataset.deviceId = device.id;
+
+        if (connectedDevices.has(device.id)) {
+            button.className = "connect-btn connected";
+            button.textContent = "Connected";
+            button.disabled = true;
+        } else {
+            button.className = "connect-btn";
+            button.textContent = "Connect";
+            button.disabled = false;
+        }
 
         card.append(avatar, info, button);
         deviceList.appendChild(card);
@@ -313,14 +323,25 @@ window.shareBy.onConnectionResult(result => {
     }
 });
 
-// Listen for connection status updates.
 window.shareBy.onConnectionsUpdated(connections => {
     console.log("Connected devices:", connections);
+
+    connectedDevices = new Map(
+        connections.map(device => [device.id, device])
+    );
+
+    renderDevices(discoveredDevices);
 });
 
-// Fetch existing connections.
+
 window.shareBy.getConnections().then(connections => {
     console.log("Current connections:", connections);
+
+    connectedDevices = new Map(
+        connections.map(device => [device.id, device])
+    );
+
+    renderDevices(discoveredDevices);
 });
 
 

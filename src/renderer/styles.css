@@ -830,3 +830,11 @@ button {
 .network-status.offline {
     color: #ef4444;
 }
+
+.connect-btn.connected {
+    background: rgba(34, 211, 238, 0.12);
+    color: #22d3ee;
+    border: 1px solid rgba(34, 211, 238, 0.35);
+    cursor: default;
+    opacity: 1;
+}
