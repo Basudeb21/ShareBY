@@ -22,12 +22,12 @@ const REQUEST_TIMEOUT = 30000;
 const HEARTBEAT_INTERVAL = 10000;
 const HEARTBEAT_TIMEOUT = 30000;
 
-let mainWindow;
-let bonjour;
-let browser;
-let deviceId;
-let connectionServer;
-let heartbeatTimer;
+let mainWindow = null;
+let bonjour = null;
+let browser = null;
+let deviceId = null;
+let connectionServer = null;
+let heartbeatTimer = null;
 
 // ======================================
 // STATE
@@ -41,26 +41,41 @@ const connections = new Map();
 const incomingByDevice = new Map();
 const outgoingByDevice = new Map();
 
+// Messages waiting for the renderer to finish loading.
+const pendingRendererMessages = [];
+
 // ======================================
 // DEVICE IDENTITY
 // ======================================
 
 function loadDeviceId() {
-    const file = path.join(app.getPath("userData"), "device.json");
+    const file = path.join(
+        app.getPath("userData"),
+        "device.json"
+    );
 
     try {
         if (fs.existsSync(file)) {
-            const data = JSON.parse(fs.readFileSync(file, "utf8"));
+            const data = JSON.parse(
+                fs.readFileSync(file, "utf8")
+            );
 
-            if (data.deviceId) return data.deviceId;
+            if (data.deviceId) {
+                return data.deviceId;
+            }
         }
     } catch (error) {
-        console.error("Device identity loading failed:", error);
+        console.error(
+            "[IDENTITY] Loading failed:",
+            error
+        );
     }
 
     const id = crypto.randomUUID();
 
-    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.mkdirSync(path.dirname(file), {
+        recursive: true
+    });
 
     fs.writeFileSync(
         file,
@@ -81,7 +96,8 @@ function getNetworkInfo() {
     for (const [interfaceName, entries] of Object.entries(interfaces)) {
         for (const entry of entries || []) {
             const isIPv4 =
-                entry.family === "IPv4" || entry.family === 4;
+                entry.family === "IPv4" ||
+                entry.family === 4;
 
             if (
                 !isIPv4 ||
@@ -91,12 +107,21 @@ function getNetworkInfo() {
                 continue;
             }
 
-            const parts = entry.address.split(".").map(Number);
+            const parts = entry.address
+                .split(".")
+                .map(Number);
 
             const isPrivate =
                 parts[0] === 10 ||
-                (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
-                (parts[0] === 192 && parts[1] === 168);
+                (
+                    parts[0] === 172 &&
+                    parts[1] >= 16 &&
+                    parts[1] <= 31
+                ) ||
+                (
+                    parts[0] === 192 &&
+                    parts[1] === 168
+                );
 
             addresses.push({
                 interfaceName,
@@ -107,7 +132,8 @@ function getNetworkInfo() {
     }
 
     addresses.sort(
-        (a, b) => Number(b.isPrivate) - Number(a.isPrivate)
+        (a, b) =>
+            Number(b.isPrivate) - Number(a.isPrivate)
     );
 
     const primary = addresses[0] || null;
@@ -129,17 +155,59 @@ function getNetworkInfo() {
 function sendToRenderer(channel, data) {
     if (
         !mainWindow ||
-        mainWindow.isDestroyed() ||
-        mainWindow.webContents.isLoading()
+        mainWindow.isDestroyed()
     ) {
+        pendingRendererMessages.push({
+            channel,
+            data
+        });
+
+        return;
+    }
+
+    if (mainWindow.webContents.isLoading()) {
+        pendingRendererMessages.push({
+            channel,
+            data
+        });
+
         return;
     }
 
     mainWindow.webContents.send(channel, data);
 }
 
+function flushRendererMessages() {
+    if (
+        !mainWindow ||
+        mainWindow.isDestroyed() ||
+        mainWindow.webContents.isLoading()
+    ) {
+        return;
+    }
+
+    while (pendingRendererMessages.length > 0) {
+        const message = pendingRendererMessages.shift();
+
+        try {
+            mainWindow.webContents.send(
+                message.channel,
+                message.data
+            );
+        } catch (error) {
+            console.error(
+                "[IPC] Message delivery failed:",
+                error
+            );
+        }
+    }
+}
+
 function sendDevices() {
-    sendToRenderer("devices:updated", Array.from(peers.values()));
+    sendToRenderer(
+        "devices:updated",
+        Array.from(peers.values())
+    );
 }
 
 function sendConnectionUpdates() {
@@ -150,8 +218,10 @@ function sendConnectionUpdates() {
 }
 
 function getDeviceKey(service) {
-    return service.txt?.deviceId ||
-        `${service.name}-${service.host}`;
+    return (
+        service.txt?.deviceId ||
+        `${service.name}-${service.host}`
+    );
 }
 
 // ======================================
@@ -174,7 +244,10 @@ function readJson(req) {
             body += chunk;
 
             if (Buffer.byteLength(body) > 1024 * 1024) {
-                reject(new Error("Request body too large"));
+                reject(
+                    new Error("Request body too large")
+                );
+
                 req.destroy();
             }
         });
@@ -193,46 +266,54 @@ function readJson(req) {
 
 function postJson(ip, port, endpoint, data) {
     return new Promise((resolve, reject) => {
-        const request = http.request({
-            hostname: ip,
-            port,
-            path: endpoint,
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
+        const request = http.request(
+            {
+                hostname: ip,
+                port,
+                path: endpoint,
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                timeout: 5000
             },
-            timeout: 5000
-        }, response => {
-            let body = "";
+            response => {
+                let body = "";
 
-            response.on("data", chunk => {
-                body += chunk;
-            });
+                response.on("data", chunk => {
+                    body += chunk;
+                });
 
-            response.on("end", () => {
-                let result = {};
+                response.on("end", () => {
+                    let result = {};
 
-                try {
-                    result = JSON.parse(body);
-                } catch {
-                    // Ignore invalid response JSON.
-                }
+                    try {
+                        result = JSON.parse(body);
+                    } catch {
+                        // Ignore invalid response JSON.
+                    }
 
-                if (
-                    response.statusCode >= 200 &&
-                    response.statusCode < 300
-                ) {
-                    resolve(result);
-                } else {
-                    reject(
-                        new Error(result.error || `HTTP ${response.statusCode}`)
-                    );
-                }
-            });
-        });
+                    if (
+                        response.statusCode >= 200 &&
+                        response.statusCode < 300
+                    ) {
+                        resolve(result);
+                    } else {
+                        reject(
+                            new Error(
+                                result.error ||
+                                `HTTP ${response.statusCode}`
+                            )
+                        );
+                    }
+                });
+            }
+        );
 
         request.on("timeout", () => {
-            request.destroy(new Error("Request timed out"));
+            request.destroy(
+                new Error("Request timed out")
+            );
         });
 
         request.on("error", reject);
@@ -279,17 +360,20 @@ function clearPendingRequest(requestId) {
     pendingIncoming.delete(requestId);
 }
 
-function removeConnection(deviceId, reason = "disconnected") {
-    const connection = connections.get(deviceId);
+function removeConnection(
+    targetDeviceId,
+    reason = "disconnected"
+) {
+    const connection = connections.get(targetDeviceId);
 
     if (!connection) return;
 
-    connections.delete(deviceId);
+    connections.delete(targetDeviceId);
 
     sendConnectionUpdates();
 
     sendToRenderer("connection:disconnected", {
-        deviceId,
+        deviceId: targetDeviceId,
         deviceName: connection.name,
         reason
     });
@@ -314,7 +398,9 @@ function expireOutgoingRequest(requestId) {
         timeout: true
     });
 
-    console.log("[CONNECTION] Outgoing request timed out.");
+    console.log(
+        "[CONNECTION] Outgoing request timed out."
+    );
 }
 
 function expireIncomingRequest(requestId) {
@@ -329,7 +415,9 @@ function expireIncomingRequest(requestId) {
         deviceName: incoming.name
     });
 
-    console.log("[CONNECTION] Incoming request expired.");
+    console.log(
+        "[CONNECTION] Incoming request expired."
+    );
 }
 
 // ======================================
@@ -337,219 +425,265 @@ function expireIncomingRequest(requestId) {
 // ======================================
 
 function startConnectionServer() {
-    connectionServer = http.createServer(async (req, res) => {
+    connectionServer = http.createServer(
+        async (req, res) => {
+            try {
+                const remoteIP = normalizeRemoteIP(
+                    req.socket.remoteAddress
+                );
 
-        try {
-            const remoteIP = normalizeRemoteIP(
-                req.socket.remoteAddress
-            );
-
-            // ==================================
-            // INCOMING CONNECTION REQUEST
-            // ==================================
-
-            if (
-                req.method === "POST" &&
-                req.url === "/connection/request"
-            ) {
-                const data = await readJson(req);
+                // ==================================
+                // INCOMING CONNECTION REQUEST
+                // ==================================
 
                 if (
-                    !data.requestId ||
-                    !data.requesterId ||
-                    !data.deviceName
+                    req.method === "POST" &&
+                    req.url === "/connection/request"
                 ) {
-                    return sendJson(res, 400, {
-                        error: "Invalid connection request"
+                    const data = await readJson(req);
+
+                    if (
+                        !data.requestId ||
+                        !data.requesterId ||
+                        !data.deviceName
+                    ) {
+                        return sendJson(res, 400, {
+                            error: "Invalid connection request"
+                        });
+                    }
+
+                    if (data.requesterId === deviceId) {
+                        return sendJson(res, 400, {
+                            error: "Cannot connect to yourself"
+                        });
+                    }
+
+                    if (connections.has(data.requesterId)) {
+                        return sendJson(res, 409, {
+                            error: "Already connected"
+                        });
+                    }
+
+                    if (
+                        incomingByDevice.has(data.requesterId)
+                    ) {
+                        return sendJson(res, 409, {
+                            error: "Request already pending"
+                        });
+                    }
+
+                    if (
+                        outgoingByDevice.has(data.requesterId)
+                    ) {
+                        return sendJson(res, 409, {
+                            error: "Connection request already pending"
+                        });
+                    }
+
+                    const incoming = {
+                        requestId: data.requestId,
+                        deviceId: data.requesterId,
+                        name: data.deviceName,
+                        ip: remoteIP,
+                        port: DISCOVERY_PORT,
+                        platform: data.platform || "unknown",
+                        timer: null
+                    };
+
+                    incoming.timer = setTimeout(
+                        () => expireIncomingRequest(
+                            data.requestId
+                        ),
+                        REQUEST_TIMEOUT
+                    );
+
+                    pendingIncoming.set(
+                        data.requestId,
+                        incoming
+                    );
+
+                    incomingByDevice.set(
+                        data.requesterId,
+                        data.requestId
+                    );
+
+                    console.log(
+                        "[CONNECTION] Incoming request:",
+                        incoming.name
+                    );
+
+                    sendToRenderer(
+                        "connection:incoming",
+                        {
+                            requestId: incoming.requestId,
+                            deviceId: incoming.deviceId,
+                            name: incoming.name,
+                            ip: incoming.ip,
+                            platform: incoming.platform
+                        }
+                    );
+
+                    return sendJson(res, 202, {
+                        success: true
                     });
                 }
 
-                if (data.requesterId === deviceId) {
-                    return sendJson(res, 400, {
-                        error: "Cannot connect to yourself"
+                // ==================================
+                // ACCEPT / REJECT RESPONSE
+                // ==================================
+
+                if (
+                    req.method === "POST" &&
+                    req.url === "/connection/response"
+                ) {
+                    const data = await readJson(req);
+
+                    const outgoing = pendingOutgoing.get(
+                        data.requestId
+                    );
+
+                    if (!outgoing) {
+                        return sendJson(res, 404, {
+                            error: "Request expired or not found"
+                        });
+                    }
+
+                    if (outgoing.device.ip !== remoteIP) {
+                        return sendJson(res, 403, {
+                            error: "Unexpected response source"
+                        });
+                    }
+
+                    clearPendingRequest(data.requestId);
+
+                    if (data.accepted === true) {
+                        connections.set(
+                            outgoing.device.id,
+                            {
+                                ...outgoing.device,
+                                status: "connected",
+                                lastSeen: Date.now()
+                            }
+                        );
+                    }
+
+                    sendToRenderer(
+                        "connection:result",
+                        {
+                            requestId: data.requestId,
+                            deviceId: outgoing.device.id,
+                            deviceName: outgoing.device.name,
+                            accepted: data.accepted === true
+                        }
+                    );
+
+                    sendConnectionUpdates();
+
+                    console.log(
+                        "[CONNECTION] Response:",
+                        data.accepted
+                            ? "ACCEPTED"
+                            : "REJECTED"
+                    );
+
+                    return sendJson(res, 200, {
+                        success: true
                     });
                 }
 
-                if (connections.has(data.requesterId)) {
-                    return sendJson(res, 409, {
-                        error: "Already connected"
+                // ==================================
+                // DISCONNECT
+                // ==================================
+
+                if (
+                    req.method === "POST" &&
+                    req.url === "/connection/disconnect"
+                ) {
+                    const data = await readJson(req);
+
+                    if (
+                        !data.deviceId ||
+                        !connections.has(data.deviceId)
+                    ) {
+                        return sendJson(res, 404, {
+                            error: "Connection not found"
+                        });
+                    }
+
+                    const connection = connections.get(
+                        data.deviceId
+                    );
+
+                    if (connection.ip !== remoteIP) {
+                        return sendJson(res, 403, {
+                            error: "Unexpected disconnect source"
+                        });
+                    }
+
+                    removeConnection(
+                        data.deviceId,
+                        "remote-disconnect"
+                    );
+
+                    return sendJson(res, 200, {
+                        success: true
                     });
                 }
 
-                if (incomingByDevice.has(data.requesterId)) {
-                    return sendJson(res, 409, {
-                        error: "Request already pending"
+                // ==================================
+                // HEARTBEAT
+                // ==================================
+
+                if (
+                    req.method === "POST" &&
+                    req.url === "/connection/heartbeat"
+                ) {
+                    const data = await readJson(req);
+
+                    const connection = connections.get(
+                        data.deviceId
+                    );
+
+                    if (
+                        !connection ||
+                        connection.ip !== remoteIP
+                    ) {
+                        return sendJson(res, 404, {
+                            error: "Connection not found"
+                        });
+                    }
+
+                    connection.lastSeen = Date.now();
+
+                    return sendJson(res, 200, {
+                        success: true
                     });
                 }
 
-                if (outgoingByDevice.has(data.requesterId)) {
-                    return sendJson(res, 409, {
-                        error: "Connection request already pending"
-                    });
-                }
+                return sendJson(res, 404, {
+                    error: "Endpoint not found"
+                });
 
-                const incoming = {
-                    requestId: data.requestId,
-                    deviceId: data.requesterId,
-                    name: data.deviceName,
-                    ip: remoteIP,
-                    port: DISCOVERY_PORT,
-                    platform: data.platform || "unknown",
-                    timer: null
-                };
-
-                incoming.timer = setTimeout(
-                    () => expireIncomingRequest(data.requestId),
-                    REQUEST_TIMEOUT
+            } catch (error) {
+                console.error(
+                    "[CONNECTION] Server request error:",
+                    error
                 );
 
-                pendingIncoming.set(data.requestId, incoming);
-                incomingByDevice.set(data.requesterId, data.requestId);
-
-                console.log(
-                    "[CONNECTION] Incoming request:",
-                    incoming.name
-                );
-
-                sendToRenderer("connection:incoming", {
-                    requestId: incoming.requestId,
-                    deviceId: incoming.deviceId,
-                    name: incoming.name,
-                    ip: incoming.ip,
-                    platform: incoming.platform
-                });
-
-                return sendJson(res, 202, {
-                    success: true
-                });
-            }
-
-            // ==================================
-            // ACCEPT / REJECT RESPONSE
-            // ==================================
-
-            if (
-                req.method === "POST" &&
-                req.url === "/connection/response"
-            ) {
-                const data = await readJson(req);
-
-                const outgoing = pendingOutgoing.get(data.requestId);
-
-                if (!outgoing) {
-                    return sendJson(res, 404, {
-                        error: "Request expired or not found"
+                if (!res.headersSent) {
+                    sendJson(res, 400, {
+                        error: error.message
                     });
                 }
-
-                if (outgoing.device.ip !== remoteIP) {
-                    return sendJson(res, 403, {
-                        error: "Unexpected response source"
-                    });
-                }
-
-                clearPendingRequest(data.requestId);
-
-                if (data.accepted === true) {
-                    connections.set(outgoing.device.id, {
-                        ...outgoing.device,
-                        status: "connected",
-                        lastSeen: Date.now()
-                    });
-                }
-
-                sendToRenderer("connection:result", {
-                    requestId: data.requestId,
-                    deviceId: outgoing.device.id,
-                    deviceName: outgoing.device.name,
-                    accepted: data.accepted === true
-                });
-
-                sendConnectionUpdates();
-
-                console.log(
-                    "[CONNECTION] Response:",
-                    data.accepted ? "ACCEPTED" : "REJECTED"
-                );
-
-                return sendJson(res, 200, {
-                    success: true
-                });
-            }
-
-            // ==================================
-            // DISCONNECT
-            // ==================================
-
-            if (
-                req.method === "POST" &&
-                req.url === "/connection/disconnect"
-            ) {
-                const data = await readJson(req);
-
-                if (!data.deviceId || !connections.has(data.deviceId)) {
-                    return sendJson(res, 404, {
-                        error: "Connection not found"
-                    });
-                }
-
-                const connection = connections.get(data.deviceId);
-
-                if (connection.ip !== remoteIP) {
-                    return sendJson(res, 403, {
-                        error: "Unexpected disconnect source"
-                    });
-                }
-
-                removeConnection(data.deviceId, "remote-disconnect");
-
-                return sendJson(res, 200, {
-                    success: true
-                });
-            }
-
-            // ==================================
-            // HEARTBEAT
-            // ==================================
-
-            if (
-                req.method === "POST" &&
-                req.url === "/connection/heartbeat"
-            ) {
-                const data = await readJson(req);
-
-                const connection = connections.get(data.deviceId);
-
-                if (!connection || connection.ip !== remoteIP) {
-                    return sendJson(res, 404, {
-                        error: "Connection not found"
-                    });
-                }
-
-                connection.lastSeen = Date.now();
-
-                return sendJson(res, 200, {
-                    success: true
-                });
-            }
-
-            return sendJson(res, 404, {
-                error: "Endpoint not found"
-            });
-
-        } catch (error) {
-            console.error("[CONNECTION] Server request error:", error);
-
-            if (!res.headersSent) {
-                sendJson(res, 400, {
-                    error: error.message
-                });
             }
         }
-    });
+    );
 
     connectionServer.on("error", error => {
-        console.error("[CONNECTION] Server error:", error);
+        console.error(
+            "[CONNECTION] Server error:",
+            error
+        );
     });
 
     connectionServer.listen(
@@ -613,7 +747,11 @@ async function requestConnection(targetDeviceId) {
     );
 
     pendingOutgoing.set(requestId, outgoing);
-    outgoingByDevice.set(targetDeviceId, requestId);
+
+    outgoingByDevice.set(
+        targetDeviceId,
+        requestId
+    );
 
     try {
         await postJson(
@@ -628,7 +766,10 @@ async function requestConnection(targetDeviceId) {
             }
         );
 
-        console.log("[CONNECTION] Request sent:", device.name);
+        console.log(
+            "[CONNECTION] Request sent:",
+            device.name
+        );
 
         return {
             success: true,
@@ -649,7 +790,10 @@ async function requestConnection(targetDeviceId) {
 // ACCEPT / REJECT REQUEST
 // ======================================
 
-async function respondConnection(requestId, accepted) {
+async function respondConnection(
+    requestId,
+    accepted
+) {
     const incoming = pendingIncoming.get(requestId);
 
     if (!incoming) {
@@ -675,15 +819,18 @@ async function respondConnection(requestId, accepted) {
         );
 
         if (accepted) {
-            connections.set(incoming.deviceId, {
-                id: incoming.deviceId,
-                name: incoming.name,
-                ip: incoming.ip,
-                port: incoming.port,
-                platform: incoming.platform,
-                status: "connected",
-                lastSeen: Date.now()
-            });
+            connections.set(
+                incoming.deviceId,
+                {
+                    id: incoming.deviceId,
+                    name: incoming.name,
+                    ip: incoming.ip,
+                    port: incoming.port,
+                    platform: incoming.platform,
+                    status: "connected",
+                    lastSeen: Date.now()
+                }
+            );
         }
 
         sendConnectionUpdates();
@@ -698,6 +845,11 @@ async function respondConnection(requestId, accepted) {
         };
 
     } catch (error) {
+        console.error(
+            "[CONNECTION] Response failed:",
+            error
+        );
+
         return {
             success: false,
             error: error.message
@@ -725,7 +877,8 @@ async function disconnectDevice(targetDeviceId) {
             connection.port || DISCOVERY_PORT,
             "/connection/disconnect",
             {
-                deviceId
+                // Send the ID of the device being disconnected.
+                deviceId: targetDeviceId
             }
         );
 
@@ -736,7 +889,10 @@ async function disconnectDevice(targetDeviceId) {
         );
     }
 
-    removeConnection(targetDeviceId, "local-disconnect");
+    removeConnection(
+        targetDeviceId,
+        "local-disconnect"
+    );
 
     return {
         success: true
@@ -750,7 +906,6 @@ async function disconnectDevice(targetDeviceId) {
 function startHeartbeat() {
     heartbeatTimer = setInterval(async () => {
         for (const [id, connection] of connections.entries()) {
-
             try {
                 await postJson(
                     connection.ip,
@@ -773,7 +928,10 @@ function startHeartbeat() {
                     Date.now() - connection.lastSeen >
                     HEARTBEAT_TIMEOUT
                 ) {
-                    removeConnection(id, "device-unreachable");
+                    removeConnection(
+                        id,
+                        "device-unreachable"
+                    );
                 }
             }
         }
@@ -790,7 +948,10 @@ function startDiscovery() {
 
         const network = getNetworkInfo();
 
-        console.log("========== SHAREBY DISCOVERY ==========");
+        console.log(
+            "========== SHAREBY DISCOVERY =========="
+        );
+
         console.log("Device:", os.hostname());
         console.log("Device ID:", deviceId);
         console.log("Network IP:", network.ip);
@@ -809,19 +970,31 @@ function startDiscovery() {
         });
 
         service.on("up", () => {
-            console.log("[DISCOVERY] Service published.");
+            console.log(
+                "[DISCOVERY] Service published."
+            );
         });
 
         service.on("error", error => {
-            console.error("[DISCOVERY] Publish error:", error);
+            console.error(
+                "[DISCOVERY] Publish error:",
+                error
+            );
         });
 
-        browser = bonjour.find({ type: "shareby" });
+        browser = bonjour.find({
+            type: "shareby"
+        });
 
         browser.on("up", service => {
             const remoteId = service.txt?.deviceId;
 
-            if (!remoteId || remoteId === deviceId) return;
+            if (
+                !remoteId ||
+                remoteId === deviceId
+            ) {
+                return;
+            }
 
             const remoteIP =
                 service.addresses?.find(address =>
@@ -832,9 +1005,15 @@ function startDiscovery() {
 
             const peer = {
                 id: remoteId,
-                name: service.txt?.deviceName || service.name,
-                platform: service.txt?.platform || "unknown",
-                deviceType: service.txt?.deviceType || "Desktop",
+                name:
+                    service.txt?.deviceName ||
+                    service.name,
+                platform:
+                    service.txt?.platform ||
+                    "unknown",
+                deviceType:
+                    service.txt?.deviceType ||
+                    "Desktop",
                 ip: remoteIP,
                 port: service.port,
                 online: true
@@ -842,7 +1021,11 @@ function startDiscovery() {
 
             peers.set(remoteId, peer);
 
-            console.log("[DISCOVERY] Online:", peer.name, peer.ip);
+            console.log(
+                "[DISCOVERY] Online:",
+                peer.name,
+                peer.ip
+            );
 
             sendDevices();
         });
@@ -852,31 +1035,39 @@ function startDiscovery() {
 
             const peer = peers.get(key);
 
-            if (peer) {
-                peer.online = false;
-                peers.delete(key);
+            if (!peer) return;
 
-                const pendingId = outgoingByDevice.get(key);
+            peers.delete(key);
 
-                if (pendingId) {
-                    clearPendingRequest(pendingId);
+            const pendingId = outgoingByDevice.get(key);
 
-                    sendToRenderer("connection:result", {
+            if (pendingId) {
+                clearPendingRequest(pendingId);
+
+                sendToRenderer(
+                    "connection:result",
+                    {
                         deviceId: key,
                         deviceName: peer.name,
                         accepted: false,
                         timeout: true
-                    });
-                }
-
-                console.log("[DISCOVERY] Offline:", peer.name);
-
-                sendDevices();
+                    }
+                );
             }
+
+            console.log(
+                "[DISCOVERY] Offline:",
+                peer.name
+            );
+
+            sendDevices();
         });
 
     } catch (error) {
-        console.error("[DISCOVERY] Initialization failed:", error);
+        console.error(
+            "[DISCOVERY] Initialization failed:",
+            error
+        );
     }
 }
 
@@ -894,20 +1085,33 @@ function createWindow() {
         backgroundColor: "#080D18",
 
         webPreferences: {
-            preload: path.join(__dirname, "../preload/preload.js"),
+            preload: path.join(
+                __dirname,
+                "../preload/preload.js"
+            ),
             contextIsolation: true,
             nodeIntegration: false
         }
     });
 
     mainWindow.loadFile(
-        path.join(__dirname, "../renderer/index.html")
+        path.join(
+            __dirname,
+            "../renderer/index.html"
+        )
     );
 
-    mainWindow.webContents.on("did-finish-load", () => {
-        sendDevices();
-        sendConnectionUpdates();
-    });
+    mainWindow.webContents.on(
+        "did-finish-load",
+        () => {
+            // Deliver events that arrived while loading.
+            flushRendererMessages();
+
+            // Send the latest application state.
+            sendDevices();
+            sendConnectionUpdates();
+        }
+    );
 
     mainWindow.on("closed", () => {
         mainWindow = null;
@@ -918,59 +1122,88 @@ function createWindow() {
 // WINDOW CONTROLS
 // ======================================
 
-ipcMain.on("window:minimize", () => mainWindow?.minimize());
+ipcMain.on("window:minimize", () => {
+    mainWindow?.minimize();
+});
 
 ipcMain.on("window:maximize", () => {
     if (!mainWindow) return;
 
-    mainWindow.isMaximized()
-        ? mainWindow.unmaximize()
-        : mainWindow.maximize();
+    if (mainWindow.isMaximized()) {
+        mainWindow.unmaximize();
+    } else {
+        mainWindow.maximize();
+    }
 });
 
-ipcMain.on("window:close", () => mainWindow?.close());
+ipcMain.on("window:close", () => {
+    mainWindow?.close();
+});
 
 // ======================================
 // IPC HANDLERS
 // ======================================
 
-ipcMain.handle("network:get-info", getNetworkInfo);
+ipcMain.handle(
+    "network:get-info",
+    getNetworkInfo
+);
 
-ipcMain.handle("devices:get", () => Array.from(peers.values()));
+ipcMain.handle(
+    "devices:get",
+    () => Array.from(peers.values())
+);
 
-ipcMain.handle("connection:request", (_event, id) => {
-    return requestConnection(id);
-});
+ipcMain.handle(
+    "connection:request",
+    (_event, id) => requestConnection(id)
+);
 
-ipcMain.handle("connection:respond", (_event, id, accepted) => {
-    return respondConnection(id, accepted);
-});
+ipcMain.handle(
+    "connection:respond",
+    (_event, id, accepted) =>
+        respondConnection(id, accepted)
+);
 
-ipcMain.handle("connections:get", () => {
-    return Array.from(connections.values());
-});
+ipcMain.handle(
+    "connections:get",
+    () => Array.from(connections.values())
+);
 
-ipcMain.handle("connection:disconnect", (_event, id) => {
-    return disconnectDevice(id);
-});
+ipcMain.handle(
+    "connection:disconnect",
+    (_event, id) => disconnectDevice(id)
+);
 
 // ======================================
 // FOLDER SELECTION
 // ======================================
 
-ipcMain.handle("folder:select", async () => {
-    if (!mainWindow) return null;
+ipcMain.handle(
+    "folder:select",
+    async () => {
+        if (!mainWindow) return null;
 
-    const result = await dialog.showOpenDialog(mainWindow, {
-        properties: ["openDirectory", "createDirectory"]
-    });
+        const result = await dialog.showOpenDialog(
+            mainWindow,
+            {
+                properties: [
+                    "openDirectory",
+                    "createDirectory"
+                ]
+            }
+        );
 
-    if (result.canceled || !result.filePaths.length) {
-        return null;
+        if (
+            result.canceled ||
+            !result.filePaths.length
+        ) {
+            return null;
+        }
+
+        return result.filePaths[0];
     }
-
-    return result.filePaths[0];
-});
+);
 
 // ======================================
 // APPLICATION LIFECYCLE
@@ -986,7 +1219,9 @@ app.whenReady().then(() => {
     startHeartbeat();
 
     app.on("activate", () => {
-        if (BrowserWindow.getAllWindows().length === 0) {
+        if (
+            BrowserWindow.getAllWindows().length === 0
+        ) {
             createWindow();
         }
     });
@@ -1005,6 +1240,7 @@ app.on("before-quit", () => {
 
     browser?.stop();
     bonjour?.destroy();
+
     connectionServer?.close();
 });
 
